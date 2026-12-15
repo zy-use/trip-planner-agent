@@ -1,0 +1,8 @@
+fastapi>=0.110
+uvicorn[standard]>=0.27
+pydantic>=2.5
+python-dotenv>=1.0
+requests>=2.31
+openai>=1.0
+
+# 第 3 步接 MCP 时再加 hello-agents[rl] 的对应版本，先留空
