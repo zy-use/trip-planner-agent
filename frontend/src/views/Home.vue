@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { generateTripPlan } from '../services/api'
+import { generateTripPlan, getDemoPlan } from '../services/api'
 import { store } from '../store'
 import type { TripPlanRequest } from '../types'
 
@@ -10,16 +10,29 @@ const loading = ref(false)
 const elapsed = ref(0)
 const errorMsg = ref('')
 
+/** 指定景点：一行一个（逗号/顿号也认）。留空就退回"全自动推荐"模式 */
+const mustVisitText = ref('')
+const autoFill = ref(true)
+
 const form = reactive<TripPlanRequest>({
   city: '成都',
   start_date: '2026-12-15',
   end_date: '2026-12-17',
   days: 3,
+  arrival_time: '',
+  departure_time: '',
   preferences: '历史文化',
   budget: '中等',
   transportation: '公共交通',
   accommodation: '经济型酒店',
 })
+
+function parseMustVisit(): string[] {
+  return mustVisitText.value
+    .split(/[\n\r,，、;；]+/)
+    .map((s) => s.trim())
+    .filter(Boolean)
+}
 
 async function handleSubmit() {
   loading.value = true
@@ -31,12 +44,33 @@ async function handleSubmit() {
   }, 1000)
 
   try {
-    store.plan = await generateTripPlan({ ...form })
+    store.plan = await generateTripPlan({
+      ...form,
+      // 空字符串要转 null：后端按"没填"处理，而不是当成 00:00
+      arrival_time: form.arrival_time || null,
+      departure_time: form.departure_time || null,
+      must_visit: parseMustVisit(),
+      auto_fill: autoFill.value,
+    })
     router.push('/result')
   } catch (e: any) {
     errorMsg.value = e?.response?.data?.detail || e?.message || '生成失败'
   } finally {
     clearInterval(timer)
+    loading.value = false
+  }
+}
+
+/** 不花 Key 先看渲染效果：用后端写死的样例数据 */
+async function loadDemo() {
+  loading.value = true
+  errorMsg.value = ''
+  try {
+    store.plan = await getDemoPlan()
+    router.push('/result')
+  } catch (e: any) {
+    errorMsg.value = e?.response?.data?.detail || e?.message || '示例数据加载失败'
+  } finally {
     loading.value = false
   }
 }
@@ -64,8 +98,34 @@ async function handleSubmit() {
         </label>
       </div>
 
+      <div class="row">
+        <label>第一天到达时间（可选）
+          <input v-model="form.arrival_time" type="time" />
+        </label>
+        <label>最后一天返程时间（可选）
+          <input v-model="form.departure_time" type="time" />
+        </label>
+      </div>
+      <p class="hint-line">
+        填了会按"到达后预留 1.5 小时进城"和"返程提前 2 小时到站"来压缩第一天/最后一天，
+        不填则按整天安排
+      </p>
+
       <label>偏好
         <input v-model="form.preferences" placeholder="如：历史文化、自然风光" />
+      </label>
+
+      <label>
+        指定必去景点（可选，一行一个；留空则由系统推荐）
+        <textarea
+          v-model="mustVisitText"
+          rows="3"
+          placeholder="如：武侯祠&#10;杜甫草堂&#10;大熊猫繁育研究基地"
+        ></textarea>
+      </label>
+      <label class="check">
+        <input v-model="autoFill" type="checkbox" />
+        指定景点不够排满时，自动补充同城推荐
       </label>
 
       <div class="row">
@@ -94,6 +154,10 @@ async function handleSubmit() {
 
       <button type="submit" :disabled="loading">
         {{ loading ? `正在规划… 已等待 ${elapsed} 秒` : '开始规划' }}
+      </button>
+
+      <button type="button" class="ghost" :disabled="loading" @click="loadDemo">
+        先看示例行程（不消耗额度）
       </button>
 
       <p v-if="errorMsg" class="err">请求失败：{{ errorMsg }}</p>
@@ -135,6 +199,22 @@ input, select {
   border-radius: 8px;
   font-size: 14px;
 }
+textarea {
+  padding: 8px 10px;
+  border: 1px solid #d1d5db;
+  border-radius: 8px;
+  font-size: 14px;
+  font-family: inherit;
+  resize: vertical;
+}
+label.check {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: #4b5563;
+}
+label.check input { width: auto; }
 button {
   padding: 12px;
   border: 0;
@@ -145,6 +225,13 @@ button {
   cursor: pointer;
 }
 button:disabled { background: #93c5fd; cursor: wait; }
+button.ghost {
+  background: #fff;
+  color: #2563eb;
+  border: 1px solid #bfdbfe;
+}
+button.ghost:disabled { color: #93c5fd; border-color: #dbeafe; background: #fff; cursor: wait; }
 .err { color: #dc2626; margin: 0; }
 .hint { color: #6b7280; font-size: 13px; margin: 0; }
+.hint-line { color: #9ca3af; font-size: 12px; margin: -6px 0 0; line-height: 1.6; }
 </style>
